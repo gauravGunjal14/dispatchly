@@ -68,3 +68,6 @@ server/.env.example
 .roo
 .trae
 .windsurf
+
+# Local report tooling (kept out of repo)
+/tools/
