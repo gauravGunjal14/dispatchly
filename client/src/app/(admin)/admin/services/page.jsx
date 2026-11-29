@@ -182,7 +182,7 @@ export default function AdminServicesPage() {
       </div>
 
       <Tabs
-        value={categoryFilter}
+        activeTab={categoryFilter}
         onChange={setCategoryFilter}
         tabs={[
           { value: 'all', label: 'All categories' },
@@ -296,7 +296,7 @@ export default function AdminServicesPage() {
       )}
 
       <Modal
-        open={isModalOpen}
+        isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingService ? 'Edit service' : 'Create service'}
         description="Configure pricing model, duration estimate, and required skills for dispatch matching."

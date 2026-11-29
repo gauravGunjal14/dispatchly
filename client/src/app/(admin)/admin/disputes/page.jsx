@@ -85,7 +85,7 @@ export default function AdminDisputesPage() {
         </div>
 
         <Tabs
-          value={statusFilter}
+          activeTab={statusFilter}
           onChange={setStatusFilter}
           tabs={[
             { value: 'open', label: 'Open' },
@@ -197,7 +197,7 @@ export default function AdminDisputesPage() {
       )}
 
       <Modal
-        open={Boolean(selectedDispute)}
+        isOpen={Boolean(selectedDispute)}
         onClose={() => setSelectedDispute(null)}
         title={selectedDispute ? `Resolve dispute #${selectedDispute._id.slice(-6)}` : 'Resolve dispute'}
         description="Releasing the hold marks the job verified for technician payout. Refunding debits the gateway and returns funds to the customer."

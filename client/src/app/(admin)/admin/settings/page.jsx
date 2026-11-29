@@ -15,11 +15,12 @@ import {
 import { Save, RotateCcw, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const WEIGHT_FIELDS = [
-  { key: 'skillMatch', label: 'Skill match' },
-  { key: 'proximity', label: 'Proximity' },
-  { key: 'partsAvailability', label: 'Parts availability' },
-  { key: 'workloadBalance', label: 'Workload balance' },
-  { key: 'rating', label: 'Rating' },
+  { key: 'sla', label: 'SLA feasibility' },
+  { key: 'location', label: 'Proximity' },
+  { key: 'skills', label: 'Skill match' },
+  { key: 'workload', label: 'Workload balance' },
+  { key: 'inventory', label: 'Parts availability' },
+  { key: 'reliability', label: 'Reliability' },
 ];
 
 export default function AdminSettingsPage() {
@@ -62,7 +63,7 @@ export default function AdminSettingsPage() {
   };
 
   const totalWeights = settings
-    ? Object.values(settings.dispatchWeights || {}).reduce((acc, v) => acc + Number(v || 0), 0)
+    ? WEIGHT_FIELDS.reduce((acc, { key }) => acc + Number(settings.dispatchWeights?.[key] || 0), 0)
     : 0;
 
   const isWeightValid = totalWeights === 100;
@@ -71,29 +72,27 @@ export default function AdminSettingsPage() {
     setSettings((prev) => ({
       ...prev,
       dispatchWeights: {
-        skillMatch: 35,
-        proximity: 25,
-        partsAvailability: 20,
-        workloadBalance: 10,
-        rating: 10,
+        sla: 30,
+        location: 25,
+        skills: 15,
+        workload: 10,
+        inventory: 10,
+        reliability: 10,
       },
       offerExpirySeconds: 60,
-      autoVerificationHours: 48,
+      autoVerificationHours: 24,
       platformFeePerTicket: 50,
-      feePayer: 'customer',
+      feePayer: 'technician',
       currency: 'INR',
       pricingConfig: {
-        urgentSurchargePercent: 20,
-        deliveryRatePerKm: 12,
+        urgentSurchargePercentage: 20,
+        deliveryPricePerKm: 12,
       },
       slaMonitoring: {
-        enabled: true,
-        targetMinutes: 120,
+        atRiskThresholdPercent: 80,
+        sweeperIntervalSeconds: 30,
       },
-      cancellationPolicy: {
-        freeCancelWindowMinutes: 15,
-        lateCancelFeePercent: 10,
-      },
+      cancellationPolicy: 'free_before_start',
     }));
   };
 
@@ -110,9 +109,34 @@ export default function AdminSettingsPage() {
     setSaving(true);
     setBanner({ type: '', text: '' });
     try {
+      const payload = {
+        platformFeePerTicket: Number(settings.platformFeePerTicket ?? 50),
+        currency: settings.currency || 'INR',
+        offerExpirySeconds: Number(settings.offerExpirySeconds ?? 60),
+        dispatchWeights: {
+          sla: Number(settings.dispatchWeights?.sla ?? 0),
+          location: Number(settings.dispatchWeights?.location ?? 0),
+          skills: Number(settings.dispatchWeights?.skills ?? 0),
+          workload: Number(settings.dispatchWeights?.workload ?? 0),
+          inventory: Number(settings.dispatchWeights?.inventory ?? 0),
+          reliability: Number(settings.dispatchWeights?.reliability ?? 0),
+        },
+        pricingConfig: {
+          urgentSurchargePercentage: Number(settings.pricingConfig?.urgentSurchargePercentage ?? 20),
+          deliveryPricePerKm: Number(settings.pricingConfig?.deliveryPricePerKm ?? 12),
+        },
+        slaMonitoring: {
+          atRiskThresholdPercent: Number(settings.slaMonitoring?.atRiskThresholdPercent ?? 80),
+          sweeperIntervalSeconds: Number(settings.slaMonitoring?.sweeperIntervalSeconds ?? 30),
+        },
+        autoVerificationHours: Number(settings.autoVerificationHours ?? 24),
+        feePayer: settings.feePayer || 'technician',
+        cancellationPolicy: settings.cancellationPolicy || 'free_before_start',
+      };
+
       const res = await apiClient('/admin/settings', {
         method: 'PUT',
-        body: JSON.stringify(settings),
+        body: JSON.stringify(payload),
       });
       if (res.success) {
         setBanner({ type: 'success', text: 'Platform settings saved and applied.' });
@@ -204,7 +228,7 @@ export default function AdminSettingsPage() {
           </span>
         }
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
           {WEIGHT_FIELDS.map(({ key, label }) => (
             <FormField key={key} label={`${label} (%)`}>
               <Input
@@ -241,14 +265,14 @@ export default function AdminSettingsPage() {
             <Input
               type="number"
               min={0}
-              max={200}
-              value={settings.pricingConfig?.urgentSurchargePercent ?? 20}
+              max={100}
+              value={settings.pricingConfig?.urgentSurchargePercentage ?? 20}
               onChange={(e) =>
                 setSettings({
                   ...settings,
                   pricingConfig: {
                     ...settings.pricingConfig,
-                    urgentSurchargePercent: Number(e.target.value),
+                    urgentSurchargePercentage: Number(e.target.value),
                   },
                 })
               }
@@ -259,13 +283,13 @@ export default function AdminSettingsPage() {
             <Input
               type="number"
               min={0}
-              value={settings.pricingConfig?.deliveryRatePerKm ?? 12}
+              value={settings.pricingConfig?.deliveryPricePerKm ?? 12}
               onChange={(e) =>
                 setSettings({
                   ...settings,
                   pricingConfig: {
                     ...settings.pricingConfig,
-                    deliveryRatePerKm: Number(e.target.value),
+                    deliveryPricePerKm: Number(e.target.value),
                   },
                 })
               }
@@ -293,15 +317,15 @@ export default function AdminSettingsPage() {
 
       {/* Dispatch timers & SLA */}
       <Panel
-        title="Dispatch timers and SLA"
-        description="Offer response window, completion verification, and arrival SLA monitoring."
+        title="Dispatch timers and SLA monitoring"
+        description="Offer response window, completion verification, and SLA sweeper thresholds."
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <FormField label="Offer expiry (seconds)">
             <Input
               type="number"
               min={15}
-              max={600}
+              max={300}
               value={settings.offerExpirySeconds ?? 60}
               onChange={(e) =>
                 setSettings({ ...settings, offerExpirySeconds: Number(e.target.value) })
@@ -314,47 +338,47 @@ export default function AdminSettingsPage() {
               type="number"
               min={1}
               max={168}
-              value={settings.autoVerificationHours ?? 48}
+              value={settings.autoVerificationHours ?? 24}
               onChange={(e) =>
                 setSettings({ ...settings, autoVerificationHours: Number(e.target.value) })
               }
             />
           </FormField>
 
-          <FormField label="Target arrival SLA (minutes)">
+          <FormField label="SLA at-risk threshold (%)">
             <Input
               type="number"
-              min={15}
-              max={1440}
-              value={settings.slaMonitoring?.targetMinutes ?? 120}
+              min={50}
+              max={95}
+              value={settings.slaMonitoring?.atRiskThresholdPercent ?? 80}
               onChange={(e) =>
                 setSettings({
                   ...settings,
                   slaMonitoring: {
                     ...settings.slaMonitoring,
-                    targetMinutes: Number(e.target.value),
+                    atRiskThresholdPercent: Number(e.target.value),
                   },
                 })
               }
             />
           </FormField>
 
-          <FormField label="SLA monitoring">
-            <Select
-              value={settings.slaMonitoring?.enabled === false ? 'false' : 'true'}
+          <FormField label="Sweeper interval (seconds)">
+            <Input
+              type="number"
+              min={5}
+              max={300}
+              value={settings.slaMonitoring?.sweeperIntervalSeconds ?? 30}
               onChange={(e) =>
                 setSettings({
                   ...settings,
                   slaMonitoring: {
                     ...settings.slaMonitoring,
-                    enabled: e.target.value === 'true',
+                    sweeperIntervalSeconds: Number(e.target.value),
                   },
                 })
               }
-            >
-              <option value="true">Enabled</option>
-              <option value="false">Disabled</option>
-            </Select>
+            />
           </FormField>
         </div>
       </Panel>
@@ -364,57 +388,26 @@ export default function AdminSettingsPage() {
         title="Fee and cancellation policies"
         description="Commercial policy settings — currently placeholder values pending operations sign-off."
       >
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label="Fee payer" hint="Placeholder pending operations decision.">
             <Select
-              value={settings.feePayer || 'customer'}
+              value={settings.feePayer || 'technician'}
               onChange={(e) => setSettings({ ...settings, feePayer: e.target.value })}
             >
-              <option value="customer">Customer</option>
               <option value="technician">Technician</option>
+              <option value="customer">Customer</option>
               <option value="split">Split equally</option>
             </Select>
           </FormField>
 
-          <FormField
-            label="Free cancellation window (min)"
-            hint="Placeholder pending operations decision."
-          >
-            <Input
-              type="number"
-              min={0}
-              value={settings.cancellationPolicy?.freeCancelWindowMinutes ?? 15}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  cancellationPolicy: {
-                    ...settings.cancellationPolicy,
-                    freeCancelWindowMinutes: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </FormField>
-
-          <FormField
-            label="Late cancellation fee (%)"
-            hint="Placeholder pending operations decision."
-          >
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              value={settings.cancellationPolicy?.lateCancelFeePercent ?? 10}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  cancellationPolicy: {
-                    ...settings.cancellationPolicy,
-                    lateCancelFeePercent: Number(e.target.value),
-                  },
-                })
-              }
-            />
+          <FormField label="Cancellation policy" hint="Placeholder pending operations decision.">
+            <Select
+              value={settings.cancellationPolicy || 'free_before_start'}
+              onChange={(e) => setSettings({ ...settings, cancellationPolicy: e.target.value })}
+            >
+              <option value="free_before_start">Free before job starts</option>
+              <option value="fee_after_quote_reject">Fee after quote rejection</option>
+            </Select>
           </FormField>
         </div>
       </Panel>

@@ -20,6 +20,7 @@ import {
   Panel,
   StatCard,
   Select,
+  Table,
   DropdownMenu,
   Skeleton,
   ErrorState,
@@ -123,9 +124,22 @@ export default function AdminDashboardExecutive() {
   };
 
   const cur = kpiData?.current || {};
+  const trends = kpiData?.trends || {};
   const chartSeries = timeseriesData?.series || [];
+  const categoryBreakdown = timeseriesData?.categoryBreakdown || [];
+  const techRows = kpiData?.technicians || [];
   const queues = operationsPanel?.queues || {};
   const activeStates = operationsPanel?.activeByState || {};
+
+  const formatTrend = (val, invertGood = false) => {
+    if (val === undefined || val === null) return undefined;
+    const sign = val > 0 ? '+' : '';
+    const isPositive = invertGood ? val <= 0 : val >= 0;
+    return {
+      text: `${sign}${val}% vs prev`,
+      tone: isPositive ? 'success' : 'danger',
+    };
+  };
 
   return (
     <div className="space-y-6">
@@ -197,27 +211,68 @@ export default function AdminDashboardExecutive() {
           <Skeleton className="h-28 w-full" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            label="Dispatch success rate"
-            value={`${cur.dispatchSuccessRate ?? 0}%`}
-            sublabel={`${cur.assignedCount || 0} jobs assigned`}
-          />
-          <StatCard
-            label="SLA compliance rate"
-            value={`${cur.slaComplianceRate ?? 100}%`}
-            sublabel="On-time arrivals"
-          />
-          <StatCard
-            label="Average arrival time"
-            value={`${cur.avgArrivalMinutes ?? 0} min`}
-            sublabel="From assignment to site"
-          />
-          <StatCard
-            label="Platform fee revenue"
-            value={formatMoney(cur.platformRevenue || 0)}
-            sublabel={`${cur.platformFeeCount || 0} tickets • Gross ${formatMoney(cur.grossVolume || 0)}`}
-          />
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              label="Dispatch success rate"
+              value={`${cur.dispatchSuccessRate ?? 0}%`}
+              sublabel={`${cur.assignedCount || 0} jobs assigned`}
+              trend={formatTrend(trends.dispatchSuccessRate)?.text}
+              trendTone={formatTrend(trends.dispatchSuccessRate)?.tone}
+            />
+            <StatCard
+              label="SLA compliance rate"
+              value={`${cur.slaComplianceRate ?? 100}%`}
+              sublabel="On-time arrivals"
+              trend={formatTrend(trends.slaComplianceRate)?.text}
+              trendTone={formatTrend(trends.slaComplianceRate)?.tone}
+            />
+            <StatCard
+              label="Average arrival time"
+              value={`${cur.avgArrivalMinutes ?? 0} min`}
+              sublabel="From assignment to site"
+              trend={formatTrend(trends.avgArrivalMinutes, true)?.text}
+              trendTone={formatTrend(trends.avgArrivalMinutes, true)?.tone}
+            />
+            <StatCard
+              label="Platform fee revenue"
+              value={formatMoney(cur.platformRevenue || 0)}
+              sublabel={`${cur.platformFeeCount || 0} tickets • Gross ${formatMoney(cur.grossVolume || 0)}`}
+              trend={formatTrend(trends.platformRevenue)?.text}
+              trendTone={formatTrend(trends.platformRevenue)?.tone}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              label="Offer acceptance rate"
+              value={`${cur.technicianAcceptanceRate ?? 0}%`}
+              sublabel={`${cur.acceptedOffers || 0} of ${cur.totalOffers || 0} offers`}
+              trend={formatTrend(trends.technicianAcceptanceRate)?.text}
+              trendTone={formatTrend(trends.technicianAcceptanceRate)?.tone}
+            />
+            <StatCard
+              label="Reassignment rate"
+              value={`${cur.reassignmentRate ?? 0}%`}
+              sublabel="Re-dispatched jobs"
+              trend={formatTrend(trends.reassignmentRate, true)?.text}
+              trendTone={formatTrend(trends.reassignmentRate, true)?.tone}
+            />
+            <StatCard
+              label="Job completion rate"
+              value={`${cur.jobCompletionRate ?? 0}%`}
+              sublabel={`${cur.completedCount || 0} completed`}
+              trend={formatTrend(trends.jobCompletionRate)?.text}
+              trendTone={formatTrend(trends.jobCompletionRate)?.tone}
+            />
+            <StatCard
+              label="Customer satisfaction"
+              value={`${cur.customerSatisfaction ?? 5.0} / 5`}
+              sublabel={`${cur.reviewCount || 0} verified reviews`}
+              trend={formatTrend(trends.customerSatisfaction)?.text}
+              trendTone={formatTrend(trends.customerSatisfaction)?.tone}
+            />
+          </div>
         </div>
       )}
 
@@ -280,7 +335,7 @@ export default function AdminDashboardExecutive() {
               },
               {
                 label: 'Exhausted dispatches (manual assign)',
-                count: queues.exhaustedDispatches || 0,
+                count: queues.exhaustedManual ?? queues.exhaustedDispatches ?? 0,
                 href: '/admin/dispatch',
                 icon: Compass,
               },
@@ -340,8 +395,89 @@ export default function AdminDashboardExecutive() {
               </div>
             ))}
           </div>
+
+          {categoryBreakdown.length > 0 && (
+            <div className="mt-5 pt-4 border-t border-line space-y-2">
+              <div className="text-xs font-semibold text-ink">Category volume</div>
+              <div className="space-y-1.5">
+                {categoryBreakdown.map((c) => {
+                  const totalCat = categoryBreakdown.reduce((acc, x) => acc + (x.count || 0), 0) || 1;
+                  const pct = Math.round(((c.count || 0) / totalCat) * 100);
+                  return (
+                    <div key={c.category} className="flex items-center justify-between text-xs">
+                      <span className="capitalize text-ink/80">
+                        {c.category === 'hvac' ? 'AC and HVAC' : c.category}
+                      </span>
+                      <span className="font-semibold text-ink tabular-nums">
+                        {c.count} ({pct}%)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </Panel>
       </div>
+
+      {/* Technician Performance Table */}
+      <Panel
+        title="Technician performance"
+        subtitle="Acceptance, on-time SLA rate, completed jobs, and net earnings"
+        noPadding
+      >
+        <Table
+          emptyText="No active technician dispatches in this filter period."
+          data={techRows}
+          columns={[
+            {
+              key: 'name',
+              header: 'Technician',
+              render: (_, t) => (
+                <div>
+                  <div className="font-semibold text-ink">{t.name}</div>
+                  <div className="text-xs text-ink/60">{t.email}</div>
+                </div>
+              ),
+            },
+            {
+              key: 'category',
+              header: 'Category',
+              render: (v) => <span className="capitalize">{v === 'hvac' ? 'AC and HVAC' : v}</span>,
+            },
+            {
+              key: 'acceptanceRate',
+              header: 'Acceptance',
+              align: 'center',
+              render: (v) => <span className="font-semibold tabular-nums">{v ?? 0}%</span>,
+            },
+            {
+              key: 'onTimeRate',
+              header: 'On-time SLA',
+              align: 'center',
+              render: (v) => <span className="font-semibold tabular-nums">{v ?? 0}%</span>,
+            },
+            {
+              key: 'rating',
+              header: 'Rating',
+              align: 'center',
+              render: (v) => <span className="font-semibold tabular-nums">{v ?? 5.0}</span>,
+            },
+            {
+              key: 'completedJobs',
+              header: 'Completed',
+              align: 'center',
+              render: (v) => <span className="tabular-nums">{v ?? 0}</span>,
+            },
+            {
+              key: 'earnings',
+              header: 'Net earnings',
+              align: 'right',
+              render: (v) => <span className="font-semibold tabular-nums">{formatMoney(v || 0)}</span>,
+            },
+          ]}
+        />
+      </Panel>
     </div>
   );
 }

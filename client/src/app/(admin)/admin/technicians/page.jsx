@@ -72,6 +72,27 @@ export default function AdminTechniciansPage() {
     }
   };
 
+  const handleDownloadDoc = async (docId, fileName) => {
+    try {
+      const token = localStorage.getItem('dispatchly_access_token');
+      const res = await fetch(`${getApiBaseUrl()}/technicians/documents/${docId}/download`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Failed to download document');
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName || 'document';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(err.message || 'Failed to download document');
+    }
+  };
+
   const handleVerifyAction = async (action) => {
     if (action === 'rejected' && !rejectionReason.trim()) {
       setFeedback({ text: 'A rejection reason is required.', type: 'error' });
@@ -296,14 +317,13 @@ export default function AdminTechniciansPage() {
                           <div className="text-ink/60">{doc.docType.replace(/_/g, ' ')}</div>
                         </div>
                       </div>
-                      <a
-                        href={`${getApiBaseUrl()}/technicians/documents/${doc._id}/download`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadDoc(doc._id, doc.originalName)}
                         className="text-xs font-semibold text-ink underline"
                       >
                         Download
-                      </a>
+                      </button>
                     </div>
                   ))}
                 </div>

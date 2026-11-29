@@ -168,6 +168,27 @@ export default function TechnicianProfilePage() {
     }
   };
 
+  const handleDownloadDoc = async (docId, fileName) => {
+    try {
+      const token = localStorage.getItem('dispatchly_access_token');
+      const res = await fetch(`${getApiBaseUrl()}/technicians/documents/${docId}/download`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Failed to download document');
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName || 'document';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setFeedback({ text: err.message || 'Could not download document', type: 'error' });
+    }
+  };
+
   if (loading) {
     return (
       <div className="space-y-4">
@@ -407,7 +428,16 @@ export default function TechnicianProfilePage() {
                           <div className="text-xs text-ink/60">{doc.docType.replace(/_/g, ' ')}</div>
                         </div>
                       </div>
-                      <StatusPill status={doc.status || 'pending'} />
+                      <div className="flex items-center gap-3 flex-shrink-0">
+                        <StatusPill status={doc.status || 'pending'} />
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadDoc(doc._id, doc.originalName)}
+                          className="text-xs font-semibold text-ink underline"
+                        >
+                          Download
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
