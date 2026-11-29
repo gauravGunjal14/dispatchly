@@ -2,32 +2,42 @@
 
 import React, { useState, useEffect } from 'react';
 import { apiClient } from '@/lib/api';
-import { 
-  Users, 
-  Search, 
-  UserCheck, 
-  UserX, 
-  Shield, 
-  Wrench, 
-  User as UserIcon, 
-  AlertCircle,
-  RefreshCw
-} from 'lucide-react';
+import { formatDate } from '@/lib/format';
+import {
+  Button,
+  Panel,
+  StatusPill,
+  Table,
+  Pagination,
+  Modal,
+  Input,
+  Select,
+  Textarea,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+} from '@/components/ui';
+import { Users, Search } from 'lucide-react';
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
-  const [message, setMessage] = useState({ text: '', type: '' });
+  const [feedback, setFeedback] = useState({ text: '', type: '' });
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, pages: 1 });
+
+  const [targetUser, setTargetUser] = useState(null);
+  const [reason, setReason] = useState('Administrative review');
   const [actionLoading, setActionLoading] = useState(false);
 
   const fetchUsers = async () => {
     try {
       setLoading(true);
+      setError('');
       const params = new URLSearchParams({ page: String(page), limit: '15' });
       if (roleFilter && roleFilter !== 'ALL') params.append('role', roleFilter);
       if (statusFilter) params.append('status', statusFilter);
@@ -39,7 +49,7 @@ export default function AdminUsersPage() {
         setPagination(res.data.pagination || { total: 0, pages: 1 });
       }
     } catch (err) {
-      setMessage({ text: err.message || 'Failed to fetch users', type: 'error' });
+      setError(err.message || 'Failed to load users');
     } finally {
       setLoading(false);
     }
@@ -49,233 +59,207 @@ export default function AdminUsersPage() {
     fetchUsers();
   }, [page, roleFilter, statusFilter]);
 
-  const handleSearchSubmit = (e) => {
+  const handleToggleConfirm = async (e) => {
     e.preventDefault();
-    setPage(1);
-    fetchUsers();
-  };
-
-  const handleToggleStatus = async (user) => {
-    const nextStatus = !user.isActive;
-    const actionWord = nextStatus ? 'reactivate' : 'deactivate';
-    const reason = prompt(`Reason for ${actionWord}ing user ${user.name} (${user.email}):`, 'Administrative review');
-    if (reason === null) return; // User cancelled
-
+    if (!targetUser) return;
+    const nextStatus = !targetUser.isActive;
     setActionLoading(true);
     try {
-      const res = await apiClient(`/admin/users/${user._id}/toggle-status`, {
+      const res = await apiClient(`/admin/users/${targetUser._id}/toggle-status`, {
         method: 'PUT',
-        body: JSON.stringify({ isActive: nextStatus, reason }),
+        body: JSON.stringify({ isActive: nextStatus, reason: reason.trim() || 'Administrative review' }),
       });
-
       if (res.success) {
-        setMessage({
-          text: `User ${user.name} has been ${actionWord}d. Existing sessions invalidated.`,
+        setFeedback({
+          text: `${targetUser.name} has been ${nextStatus ? 'reactivated' : 'deactivated'}.`,
           type: 'success',
         });
+        setTargetUser(null);
         await fetchUsers();
       }
     } catch (err) {
-      alert(`Action failed: ${err.message}`);
+      setFeedback({ text: err.message || 'Could not update user status', type: 'error' });
     } finally {
       setActionLoading(false);
     }
   };
 
-  const getRoleIcon = (role) => {
-    switch (role) {
-      case 'admin':
-        return <Shield className="w-3.5 h-3.5 text-purple-600" />;
-      case 'technician':
-        return <Wrench className="w-3.5 h-3.5 text-emerald-600" />;
-      default:
-        return <UserIcon className="w-3.5 h-3.5 text-blue-600" />;
-    }
-  };
+  const columns = [
+    {
+      key: 'name',
+      header: 'User',
+      render: (_, u) => (
+        <div>
+          <div className="font-semibold text-ink">{u.name}</div>
+          <div className="text-xs text-ink/60">{u.email}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'role',
+      header: 'Role',
+      render: (val) => <span className="capitalize font-medium">{val}</span>,
+    },
+    {
+      key: 'phone',
+      header: 'Phone',
+      render: (val) => <span className="tabular-nums text-ink/80">{val || '—'}</span>,
+    },
+    {
+      key: 'isActive',
+      header: 'Account status',
+      render: (val) => (
+        <StatusPill variant={val !== false ? 'success' : 'danger'} label={val !== false ? 'Active' : 'Deactivated'} />
+      ),
+    },
+    {
+      key: 'createdAt',
+      header: 'Joined',
+      render: (val) => <span className="text-ink/70">{formatDate(val)}</span>,
+    },
+    {
+      key: 'actions',
+      header: 'Action',
+      align: 'right',
+      render: (_, u) => (
+        <Button
+          variant={u.isActive !== false ? 'outline' : 'secondary'}
+          size="sm"
+          onClick={() => {
+            setReason('Administrative review');
+            setTargetUser(u);
+          }}
+        >
+          {u.isActive !== false ? 'Deactivate' : 'Reactivate'}
+        </Button>
+      ),
+    },
+  ];
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl font-black text-slate-900">User Management Directory</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 border border-purple-300">
-              Identity & Access
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Browse all customer, technician, and dispatcher accounts; deactivate bad actors and rotate token versions.
-          </p>
-        </div>
-
-        <button
-          onClick={fetchUsers}
-          className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-headline font-bold text-2xl sm:text-3xl text-ink">Users directory</h1>
+        <p className="text-sm text-ink/70 mt-0.5">
+          Manage customer, technician, and admin accounts and session access.
+        </p>
       </div>
 
-      {message.text && (
+      {feedback.text && (
         <div
-          className={`p-4 rounded-xl border text-sm ${
-            message.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-800'
+          className={`p-3.5 rounded-control border text-sm ${
+            feedback.type === 'success'
+              ? 'bg-status-success-tint border-status-success/40 text-status-success-text'
+              : 'bg-status-danger-tint border-status-danger/40 text-status-danger-text'
           }`}
         >
-          {message.text}
+          {feedback.text}
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {['ALL', 'customer', 'technician', 'admin'].map((r) => (
-            <button
-              key={r}
-              onClick={() => {
-                setRoleFilter(r);
+      <Panel>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPage(1);
+            fetchUsers();
+          }}
+          className="flex flex-col sm:flex-row gap-3 mb-4"
+        >
+          <div className="flex-1">
+            <Input
+              leftIcon={Search}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name or email"
+            />
+          </div>
+          <div className="w-full sm:w-40">
+            <Select
+              aria-label="Role filter"
+              value={roleFilter}
+              onChange={(e) => {
+                setRoleFilter(e.target.value);
                 setPage(1);
               }}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize transition ${
-                roleFilter === r
-                  ? 'bg-purple-600 text-white shadow'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {r === 'ALL' ? 'All Roles' : `${r}s`}
-            </button>
-          ))}
-
-          <span className="text-slate-300 px-1">|</span>
-
-          {['', 'active', 'deactivated'].map((s) => (
-            <button
-              key={s}
-              onClick={() => {
-                setStatusFilter(s);
+              options={[
+                { value: 'ALL', label: 'All roles' },
+                { value: 'customer', label: 'Customer' },
+                { value: 'technician', label: 'Technician' },
+                { value: 'admin', label: 'Admin' },
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-40">
+            <Select
+              aria-label="Status filter"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
                 setPage(1);
               }}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize transition ${
-                statusFilter === s
-                  ? 'bg-slate-800 text-white shadow'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {s === '' ? 'All Statuses' : s}
-            </button>
-          ))}
-        </div>
-
-        <form onSubmit={handleSearchSubmit} className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-          <input
-            type="text"
-            placeholder="Search by name, email, phone..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-purple-500 w-64"
-          />
+              options={[
+                { value: '', label: 'All statuses' },
+                { value: 'active', label: 'Active' },
+                { value: 'inactive', label: 'Deactivated' },
+              ]}
+            />
+          </div>
+          <Button type="submit" variant="primary" size="md">
+            Search
+          </Button>
         </form>
-      </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400">Loading user accounts...</div>
+          <div className="space-y-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : error ? (
+          <ErrorState message={error} onRetry={fetchUsers} />
         ) : users.length === 0 ? (
-          <div className="p-12 text-center text-slate-500">No users found matching current filters.</div>
+          <EmptyState icon={Users} title="No users found" description="Try adjusting your filters." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold tracking-wider">
-                  <th className="py-3 px-4">User</th>
-                  <th className="py-3 px-4">Role</th>
-                  <th className="py-3 px-4">Phone</th>
-                  <th className="py-3 px-4">Joined</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {users.map((u) => (
-                  <tr key={u._id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">{u.name}</div>
-                      <div className="text-[11px] text-slate-400">{u.email}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 capitalize">
-                        {getRoleIcon(u.role)}
-                        <span>{u.role}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 font-mono text-xs">
-                      {u.phone || 'N/A'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-500">
-                      {new Date(u.createdAt).toLocaleDateString()}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
-                          u.isActive
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-red-100 text-red-800'
-                        }`}
-                      >
-                        {u.isActive ? 'Active' : 'Deactivated'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => handleToggleStatus(u)}
-                        disabled={actionLoading}
-                        className={`px-3 py-1.5 rounded-xl font-bold text-xs transition border ${
-                          u.isActive
-                            ? 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200'
-                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                        }`}
-                      >
-                        {u.isActive ? 'Deactivate' : 'Reactivate'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <Table columns={columns} data={users} />
+            <Pagination
+              currentPage={page}
+              totalPages={pagination.pages}
+              totalItems={pagination.total}
+              onPageChange={setPage}
+            />
+          </>
         )}
+      </Panel>
 
-        {/* Pagination */}
-        {pagination.pages > 1 && (
-          <div className="p-4 border-t border-slate-100 flex justify-between items-center text-xs text-slate-500">
-            <span>
-              Showing Page {pagination.page} of {pagination.pages} ({pagination.total} users)
-            </span>
-            <div className="space-x-1">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1 rounded-lg border border-slate-200 disabled:opacity-50"
-              >
-                Prev
-              </button>
-              <button
-                disabled={page >= pagination.pages}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1 rounded-lg border border-slate-200 disabled:opacity-50"
-              >
-                Next
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(targetUser)}
+        onClose={() => setTargetUser(null)}
+        title={`${targetUser?.isActive !== false ? 'Deactivate' : 'Reactivate'} ${targetUser?.name || 'user'}`}
+      >
+        <form onSubmit={handleToggleConfirm} className="space-y-4">
+          <Textarea
+            label="Audit reason (required)"
+            required
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="md" onClick={() => setTargetUser(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant={targetUser?.isActive !== false ? 'danger' : 'primary'}
+              size="md"
+              loading={actionLoading}
+            >
+              Confirm
+            </Button>
           </div>
-        )}
-      </div>
+        </form>
+      </Modal>
     </div>
   );
 }

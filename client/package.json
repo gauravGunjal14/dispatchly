@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
+    "postinstall": "node -e \"const fs=require('fs'),path=require('path');fs.mkdirSync('public',{recursive:true});fs.copyFileSync(path.join('node_modules','maplibre-gl','dist','maplibre-gl-worker.mjs'),path.join('public','maplibre-gl-worker.mjs'));\"",
+    "prebuild": "npm run postinstall",
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint"
@@ -15,6 +17,7 @@
     "next": "^14.2.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "recharts": "^3.11.2",
     "socket.io-client": "^4.7.5",
     "tailwind-merge": "^2.3.0"
   },

@@ -1,28 +1,25 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { useAuth } from '@/context/AuthContext';
 import { apiClient } from '@/lib/api';
-import { formatMoney } from '@/lib/format';
-import { 
-  Clock, 
-  MapPin, 
-  Search, 
-  Filter, 
-  Zap, 
-  Eye, 
-  User, 
-  ShieldCheck, 
-  CheckCircle2, 
-  XCircle,
-  X
-} from 'lucide-react';
+import { formatMoney, formatDateTime } from '@/lib/format';
+import {
+  Button,
+  Panel,
+  StatusPill,
+  Table,
+  Modal,
+  Select,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+} from '@/components/ui';
+import { ClipboardList, Eye, RefreshCw } from 'lucide-react';
 
 export default function AdminBookingsPage() {
-  const { user } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
@@ -31,6 +28,7 @@ export default function AdminBookingsPage() {
   const fetchBookings = async () => {
     try {
       setLoading(true);
+      setError('');
       const params = new URLSearchParams();
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
       if (categoryFilter !== 'ALL') params.append('category', categoryFilter.toLowerCase());
@@ -41,7 +39,7 @@ export default function AdminBookingsPage() {
         setBookings(res.data.bookings || []);
       }
     } catch (err) {
-      console.error(err);
+      setError(err.message || 'Failed to load bookings');
     } finally {
       setLoading(false);
     }
@@ -51,201 +49,179 @@ export default function AdminBookingsPage() {
     fetchBookings();
   }, [statusFilter, categoryFilter, priorityFilter]);
 
-  return (
-    <div className="max-w-7xl mx-auto py-6 space-y-6">
-      {/* Header */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+  const columns = [
+    {
+      key: 'ticketNumber',
+      header: 'Ticket',
+      render: (val, b) => (
         <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl font-black text-slate-900">Global Bookings & Dispatches</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 border border-purple-300">
-              Admin Monitor
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time oversight of customer service requests, SLA deadlines, and technician matchmaking
+          <span className="font-mono font-bold text-ink">{val || `#${b._id.slice(-6)}`}</span>
+          <div className="text-xs text-ink/60 capitalize">{b.category}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'service',
+      header: 'Service',
+      render: (_, b) => (
+        <div>
+          <div className="font-medium text-ink">{b.service?.name || 'Service'}</div>
+          <div className="text-xs text-ink/60 truncate max-w-[200px]">{b.location?.address}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Customer',
+      render: (_, b) => b.customer?.name || 'Customer',
+    },
+    {
+      key: 'priority',
+      header: 'Priority',
+      render: (val) => <StatusPill status={val || 'normal'} />,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (val) => <StatusPill status={val} />,
+    },
+    {
+      key: 'pricing',
+      header: 'Amount',
+      align: 'right',
+      render: (_, b) => (
+        <span className="font-semibold tabular-nums">
+          {formatMoney(b.completion?.finalPrice || b.pricing?.baseAmount || 0, b.pricing?.currency)}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Action',
+      align: 'right',
+      render: (_, b) => (
+        <Button variant="outline" size="sm" leftIcon={Eye} onClick={() => setSelectedBooking(b)}>
+          Inspect
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-headline font-bold text-2xl sm:text-3xl text-ink">Bookings</h1>
+          <p className="text-sm text-ink/70 mt-0.5">
+            All customer requests, arrival targets, and assigned technicians.
           </p>
         </div>
+        <Button variant="outline" size="md" leftIcon={RefreshCw} onClick={fetchBookings}>
+          Refresh
+        </Button>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="flex flex-wrap items-center gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm text-xs">
-        <div className="flex items-center space-x-1.5">
-          <span className="font-bold text-slate-600">Status:</span>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-700"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="searching">Searching</option>
-            <option value="offered">Offered</option>
-            <option value="assigned">Assigned</option>
-            <option value="in_progress">In Progress</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+      <Panel>
+        <div className="flex flex-wrap gap-3 mb-4">
+          <div className="w-44">
+            <Select
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              options={[
+                { value: 'ALL', label: 'All statuses' },
+                { value: 'searching', label: 'Searching' },
+                { value: 'offered', label: 'Offered' },
+                { value: 'assigned', label: 'Assigned' },
+                { value: 'en_route', label: 'En route' },
+                { value: 'in_progress', label: 'In progress' },
+                { value: 'completed', label: 'Completed' },
+                { value: 'cancelled', label: 'Cancelled' },
+                { value: 'disputed', label: 'Disputed' },
+              ]}
+            />
+          </div>
+          <div className="w-44">
+            <Select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              options={[
+                { value: 'ALL', label: 'All categories' },
+                { value: 'plumbing', label: 'Plumbing' },
+                { value: 'hvac', label: 'AC and HVAC' },
+                { value: 'delivery', label: 'Urgent delivery' },
+              ]}
+            />
+          </div>
+          <div className="w-44">
+            <Select
+              aria-label="Filter by priority"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              options={[
+                { value: 'ALL', label: 'All priorities' },
+                { value: 'normal', label: 'Standard priority' },
+                { value: 'urgent', label: 'Urgent priority' },
+              ]}
+            />
+          </div>
         </div>
 
-        <div className="flex items-center space-x-1.5">
-          <span className="font-bold text-slate-600">Category:</span>
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-700"
-          >
-            <option value="ALL">All Categories</option>
-            <option value="Plumbing">Plumbing</option>
-            <option value="HVAC">HVAC</option>
-            <option value="Delivery">Delivery</option>
-          </select>
-        </div>
-
-        <div className="flex items-center space-x-1.5">
-          <span className="font-bold text-slate-600">Priority:</span>
-          <select
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-700"
-          >
-            <option value="ALL">All Priorities</option>
-            <option value="normal">Normal</option>
-            <option value="urgent">Urgent</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Bookings Table */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400">Loading bookings...</div>
+          <div className="space-y-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : error ? (
+          <ErrorState message={error} onRetry={fetchBookings} />
         ) : bookings.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">No bookings match the selected criteria.</div>
+          <EmptyState icon={ClipboardList} title="No bookings match your filters" />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-xs uppercase font-bold tracking-wider">
-                  <th className="py-3 px-4">Ticket</th>
-                  <th className="py-3 px-4">Customer</th>
-                  <th className="py-3 px-4">Service</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-center">Priority</th>
-                  <th className="py-3 px-4">Estimated Rate</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {bookings.map((b) => (
-                  <tr key={b._id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
-                      {b.ticketNumber}
-                    </td>
-                    <td className="py-3.5 px-4 font-medium text-slate-800">
-                      {b.customer?.name}
-                      <div className="text-[10px] text-slate-400">{b.customer?.phone || b.contactPhone}</div>
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-800">
-                      {b.service?.name || b.category}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold capitalize">
-                        {b.category}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <span className="px-2.5 py-0.5 rounded-full font-bold capitalize bg-slate-100 text-slate-800">
-                        {b.status.replace('_', ' ')}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      {b.priority === 'urgent' ? (
-                        <span className="px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-800 text-[10px]">
-                          URGENT
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 font-medium">Normal</span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 font-bold text-slate-900">
-                      {formatMoney(b.pricing?.baseAmount || 0, b.pricing?.currency)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => setSelectedBooking(b)}
-                        className="px-3 py-1 rounded-lg bg-purple-50 text-purple-700 font-bold hover:bg-purple-100 transition border border-purple-200"
-                      >
-                        Inspect
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <Table columns={columns} data={bookings} />
+        )}
+      </Panel>
+
+      <Modal
+        isOpen={Boolean(selectedBooking)}
+        onClose={() => setSelectedBooking(null)}
+        title={`Booking ${selectedBooking?.ticketNumber || ''}`}
+        maxWidth="max-w-lg"
+      >
+        {selectedBooking && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-center justify-between">
+              <StatusPill status={selectedBooking.status} />
+              <StatusPill status={selectedBooking.priority || 'normal'} />
+            </div>
+            <div className="p-3.5 rounded-panel border border-line bg-concrete/50 space-y-2 text-xs">
+              <div>
+                <span className="text-ink/60 block">Description</span>
+                <p className="text-ink mt-0.5">{selectedBooking.description}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-line/60">
+                <div>
+                  <span className="text-ink/60 block">Target arrival SLA</span>
+                  <span className="font-semibold text-ink">
+                    {selectedBooking.sla?.arrivalDeadline
+                      ? formatDateTime(selectedBooking.sla.arrivalDeadline)
+                      : 'Not set'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-ink/60 block">Estimated / final amount</span>
+                  <span className="font-bold text-ink tabular-nums">
+                    {formatMoney(
+                      selectedBooking.completion?.finalPrice || selectedBooking.pricing?.baseAmount || 0,
+                      selectedBooking.pricing?.currency
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         )}
-      </div>
-
-      {/* Inspect Booking Modal */}
-      {selectedBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex justify-between items-center border-b pb-3">
-              <div>
-                <h3 className="text-lg font-black text-slate-900">{selectedBooking.ticketNumber}</h3>
-                <span className="text-xs text-slate-400 capitalize">{selectedBooking.category} Booking</span>
-              </div>
-              <button onClick={() => setSelectedBooking(null)} className="p-1.5 text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <span className="text-slate-400 font-bold uppercase block">Customer Details</span>
-                <span className="font-bold text-slate-800 text-sm">{selectedBooking.customer?.name}</span>
-                <div className="text-slate-600">{selectedBooking.customer?.email} &bull; {selectedBooking.contactPhone}</div>
-              </div>
-
-              <div>
-                <span className="text-slate-400 font-bold uppercase block">Destination Location</span>
-                <span className="font-bold text-slate-800">{selectedBooking.location?.address}</span>
-              </div>
-
-              <div>
-                <span className="text-slate-400 font-bold uppercase block">Customer Job Description</span>
-                <p className="p-3 bg-slate-50 rounded-xl border mt-0.5 text-slate-700">{selectedBooking.description}</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div className="p-3 bg-slate-50 rounded-xl border">
-                  <span className="text-slate-400 font-bold block uppercase text-[10px]">Target Arrival SLA</span>
-                  <span className="font-bold text-blue-700 text-sm">
-                    {selectedBooking.sla?.arrivalDeadline ? new Date(selectedBooking.sla.arrivalDeadline).toLocaleTimeString() : 'N/A'}
-                  </span>
-                </div>
-
-                <div className="p-3 bg-slate-50 rounded-xl border">
-                  <span className="text-slate-400 font-bold block uppercase text-[10px]">Estimated Price</span>
-                  <span className="font-black text-slate-900 text-sm">
-                    {formatMoney(selectedBooking.pricing?.baseAmount || 0, selectedBooking.pricing?.currency)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-3 border-t">
-              <button
-                onClick={() => setSelectedBooking(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

@@ -13,6 +13,10 @@ export default function Navbar() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  if (pathname?.startsWith('/technician') || pathname?.startsWith('/admin')) {
+    return null;
+  }
+
   const getDashboardHref = () => {
     if (role === 'admin') return '/admin/dashboard';
     if (role === 'technician') return '/technician/dashboard';

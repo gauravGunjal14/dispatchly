@@ -618,54 +618,55 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Right Compact Example Offer Screen (5 cols) */}
+            {/* Right Compact Example Offer Screen (5 cols) — matches Technician Offer card */}
             <div className="lg:col-span-5 min-w-0">
               <div className="bg-white text-ink rounded-panel p-5 space-y-4 border border-line">
-                <div className="flex items-center justify-between border-b border-line pb-2.5">
-                  <span className="text-xs font-semibold text-ink/60">
-                    Incoming job offer
-                  </span>
-                  <span className="text-xs px-2 py-0.5 rounded-control bg-concrete text-ink font-bold">
-                    {landingSampleData.technicianOfferExample.badge}
-                  </span>
+                <div className="flex items-center justify-between border-b border-line pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center rounded-full bg-amber/15 border border-amber/30 px-2.5 py-0.5 text-xs font-semibold text-ink">
+                      Incoming offer
+                    </span>
+                    <span className="text-xs px-2 py-0.5 rounded-control bg-concrete text-ink-muted font-medium border border-line">
+                      {landingSampleData.technicianOfferExample.badge}
+                    </span>
+                  </div>
+                  <CountdownRing secondsLeft={48} totalSeconds={60} size={38} />
                 </div>
 
                 <div className="space-y-1.5">
-                  <h3 className="font-headline font-bold text-sm text-ink">
+                  <h3 className="font-headline font-bold text-base text-ink">
                     {landingSampleData.technicianOfferExample.serviceTitle}
                   </h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    <span className="px-2 py-0.5 rounded-control bg-concrete text-ink/80 text-xs font-medium">
+                  <div className="flex flex-wrap gap-2 text-xs text-ink-muted">
+                    <span className="px-2 py-0.5 rounded-control bg-concrete text-ink font-medium tabular-nums">
                       {landingSampleData.technicianOfferExample.distanceText}
                     </span>
-                    <span className="px-2 py-0.5 rounded-control bg-concrete text-ink/80 text-xs font-medium">
+                    <span className="px-2 py-0.5 rounded-control bg-status-success-bg text-status-success font-medium">
+                      Parts in stock
+                    </span>
+                    <span className="px-2 py-0.5 rounded-control bg-concrete text-ink font-medium">
                       Fits SLA target
                     </span>
                   </div>
                 </div>
 
                 {/* Offer notice: No currency numbers, shows real expectations */}
-                <div className="p-3.5 rounded-control bg-concrete text-sm space-y-1.5 border border-line/60">
-                  <div className="font-semibold text-ink leading-snug">
+                <div className="p-3.5 rounded-lg bg-concrete-subtle text-sm space-y-1 border border-line">
+                  <div className="font-medium text-ink leading-snug">
                     {landingSampleData.technicianOfferExample.noticeText}
                   </div>
-                  <div className="text-xs text-ink/70">
+                  <div className="text-xs text-ink-muted">
                     Required: {landingSampleData.technicianOfferExample.requiredPart}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-                  <span className="text-xs font-semibold text-ink/70">
-                    Time to respond: 48s
-                  </span>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm">
-                      Decline
-                    </Button>
-                    <Button variant="primary" size="sm">
-                      Accept job
-                    </Button>
-                  </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button variant="outline" size="sm">
+                    Decline
+                  </Button>
+                  <Button variant="primary" size="sm">
+                    Accept job
+                  </Button>
                 </div>
               </div>
             </div>
@@ -693,20 +694,20 @@ export default function LandingPage() {
             </Link>
           </div>
 
-          {/* Four large KPI cards in white with 1px border on concrete background */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {/* Four KPI cards matching Admin StatCard + compact volume preview */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {landingSampleData.operatorKpis.metrics.map((kpi, idx) => (
-              <div key={idx} className="p-6 rounded-panel bg-white border border-line space-y-3">
-                <div className="flex justify-between items-center gap-1">
-                  <span className="text-sm font-semibold text-ink/75">{kpi.label}</span>
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-control bg-concrete text-ink border border-line flex-shrink-0">
+              <div key={idx} className="p-5 rounded-panel bg-white border border-line space-y-2.5">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-sm font-medium text-ink-muted">{kpi.label}</span>
+                  <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-concrete-subtle text-ink-muted border border-line flex-shrink-0">
                     {landingSampleData.operatorKpis.badge}
                   </span>
                 </div>
-                <div className="text-3xl sm:text-4xl font-headline font-extrabold text-ink tabular-nums">
+                <div className="text-3xl font-headline font-bold text-ink tabular-nums">
                   {kpi.value}
                 </div>
-                <div className="text-xs text-ink/60">{kpi.sublabel}</div>
+                <div className="text-xs text-ink-muted">{kpi.sublabel}</div>
               </div>
             ))}
           </div>

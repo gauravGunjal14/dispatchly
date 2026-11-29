@@ -1,228 +1,181 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiClient } from '@/lib/api';
-import { 
-  ShieldAlert, 
-  Search, 
-  Filter, 
-  Clock, 
-  ChevronDown, 
-  ChevronUp, 
-  User, 
-  FileText,
-  RefreshCw
-} from 'lucide-react';
+import {
+  Panel,
+  Table,
+  Pagination,
+  Select,
+  StatusPill,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+} from '@/components/ui';
+import { FileText } from 'lucide-react';
 
 export default function AdminAuditLogsPage() {
   const [logs, setLogs] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [entityFilter, setEntityFilter] = useState('');
-  const [actionSearch, setActionSearch] = useState('');
+  const [actionFilter, setActionFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ total: 0, pages: 1 });
-  const [expandedId, setExpandedId] = useState(null);
 
-  const fetchLogs = async () => {
+  const fetchLogs = useCallback(async () => {
+    setLoading(true);
+    setError('');
     try {
-      setLoading(true);
       const params = new URLSearchParams({ page: String(page), limit: '20' });
-      if (entityFilter) params.append('entity', entityFilter);
-      if (actionSearch.trim()) params.append('action', actionSearch.trim());
-
+      if (entityFilter) params.set('entity', entityFilter);
+      if (actionFilter) params.set('action', actionFilter);
       const res = await apiClient(`/admin/audit-logs?${params.toString()}`);
-      if (res.success && res.data) {
-        setLogs(res.data.logs || []);
-        setPagination(res.data.pagination || { total: 0, pages: 1 });
+      if (res.success) {
+        setLogs(res.data?.logs || []);
+        setPagination(res.data?.pagination || { page: 1, totalPages: 1, total: 0 });
+      } else {
+        setError(res.message || 'Unable to load audit logs.');
       }
     } catch (err) {
-      console.error('Audit log fetch error:', err);
+      setError(err.message || 'Unable to load audit logs.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, entityFilter, actionFilter]);
 
   useEffect(() => {
     fetchLogs();
-  }, [page, entityFilter]);
+  }, [fetchLogs]);
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    setPage(1);
-    fetchLogs();
-  };
-
-  const toggleExpand = (id) => {
-    setExpandedId(expandedId === id ? null : id);
-  };
+  const columns = [
+    {
+      key: 'timestamp',
+      header: 'Timestamp',
+      render: (log) => (
+        <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap">
+          {new Date(log.createdAt).toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      key: 'actor',
+      header: 'Actor',
+      render: (log) => (
+        <div>
+          <p className="text-sm font-medium text-ink">{log.actor?.name || 'System'}</p>
+          <p className="text-xs text-ink-muted">{log.actorRole || log.actor?.role || 'system'}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'action',
+      header: 'Action',
+      render: (log) => <StatusPill status={log.action || 'event'} />,
+    },
+    {
+      key: 'target',
+      header: 'Target entity',
+      render: (log) => (
+        <span className="font-mono text-xs text-ink">
+          {log.targetType}
+          {log.targetId ? ` #${String(log.targetId).slice(-6)}` : ''}
+        </span>
+      ),
+    },
+    {
+      key: 'details',
+      header: 'Details',
+      render: (log) => (
+        <span className="text-xs text-ink-muted line-clamp-2 max-w-md block">
+          {log.reason || log.summary || (log.metadata ? JSON.stringify(log.metadata) : '—')}
+        </span>
+      ),
+    },
+  ];
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl font-black text-slate-900">Immutable Audit Trail</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-300">
-              Read-Only Ledger
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Tamper-evident record of all administrative overrides, verification decisions, status mutations, and settings changes.
+          <h1 className="text-2xl font-bold text-ink">Audit logs</h1>
+          <p className="text-sm text-ink-muted mt-0.5">
+            Immutable record of administrative actions, overrides, and platform configuration changes.
           </p>
         </div>
 
-        <button
-          onClick={fetchLogs}
-          className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
-      </div>
-
-      {/* Filter and Search */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          {['', 'TechnicianProfile', 'Booking', 'User', 'PlatformSettings', 'Dispute'].map((ent) => (
-            <button
-              key={ent}
-              onClick={() => {
-                setEntityFilter(ent);
-                setPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                entityFilter === ent
-                  ? 'bg-purple-600 text-white shadow'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {ent === '' ? 'All Entities' : ent}
-            </button>
-          ))}
+          <Select
+            aria-label="Filter by entity"
+            value={entityFilter}
+            onChange={(e) => {
+              setEntityFilter(e.target.value);
+              setPage(1);
+            }}
+            className="w-40"
+          >
+            <option value="">All entities</option>
+            <option value="Booking">Bookings</option>
+            <option value="Technician">Technicians</option>
+            <option value="User">Users</option>
+            <option value="Payment">Payments</option>
+            <option value="Dispute">Disputes</option>
+            <option value="PlatformSettings">Settings</option>
+          </Select>
+
+          <Select
+            aria-label="Filter by action"
+            value={actionFilter}
+            onChange={(e) => {
+              setActionFilter(e.target.value);
+              setPage(1);
+            }}
+            className="w-44"
+          >
+            <option value="">All actions</option>
+            <option value="MANUAL_ASSIGN">Manual assign</option>
+            <option value="DISPATCH_RETRY">Dispatch retry</option>
+            <option value="APPROVE_TECHNICIAN">Approve technician</option>
+            <option value="REJECT_TECHNICIAN">Reject technician</option>
+            <option value="RESOLVE_DISPUTE">Resolve dispute</option>
+            <option value="REFUND_PAYMENT">Refund payment</option>
+            <option value="UPDATE_SETTINGS">Update settings</option>
+          </Select>
         </div>
-
-        <form onSubmit={handleSearchSubmit} className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-          <input
-            type="text"
-            placeholder="Search action keyword..."
-            value={actionSearch}
-            onChange={(e) => setActionSearch(e.target.value)}
-            className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-purple-500 w-56"
-          />
-        </form>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+      <Panel padding="none">
         {loading ? (
-          <div className="p-12 text-center text-slate-400">Loading audit trail entries...</div>
+          <div className="p-6 space-y-3">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : error ? (
+          <div className="p-6">
+            <ErrorState title="Could not load audit logs" message={error} onRetry={fetchLogs} />
+          </div>
         ) : logs.length === 0 ? (
-          <div className="p-12 text-center text-slate-500">No audit log records found matching query.</div>
+          <div className="p-6">
+            <EmptyState
+              icon={FileText}
+              title="No audit events match your filters"
+              description="Try clearing the entity or action filter."
+            />
+          </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold tracking-wider">
-                  <th className="py-3 px-4">Action</th>
-                  <th className="py-3 px-4">Actor</th>
-                  <th className="py-3 px-4">Target Entity</th>
-                  <th className="py-3 px-4">Entity ID</th>
-                  <th className="py-3 px-4">Timestamp</th>
-                  <th className="py-3 px-4 text-right">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {logs.map((log) => {
-                  const isExpanded = expandedId === log._id;
-                  return (
-                    <React.Fragment key={log._id}>
-                      <tr className="hover:bg-slate-50/80 transition">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-800">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 text-[11px]">
-                            {log.action}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900">
-                            {log.performedBy?.name || 'System Actor'}
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            {log.performedBy?.email || log.role}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-purple-700">
-                          {log.targetEntity}
-                        </td>
-                        <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">
-                          {log.entityId ? String(log.entityId).slice(-8) : 'N/A'}
-                        </td>
-                        <td className="py-3 px-4 text-slate-500">
-                          {new Date(log.createdAt).toLocaleString()}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => toggleExpand(log._id)}
-                            className="inline-flex items-center space-x-1 text-purple-600 hover:text-purple-800 font-semibold text-xs"
-                          >
-                            <span>{isExpanded ? 'Hide' : 'Inspect'}</span>
-                            {isExpanded ? (
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-
-                      {isExpanded && (
-                        <tr className="bg-slate-50">
-                          <td colSpan="6" className="p-4">
-                            <div className="bg-slate-900 text-emerald-400 p-3 rounded-xl font-mono text-xs overflow-x-auto">
-                              <pre>{JSON.stringify(log.details || {}, null, 2)}</pre>
-                            </div>
-                            {log.ipAddress && (
-                              <div className="text-[10px] text-slate-400 mt-1">
-                                Client IP: {log.ipAddress}
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Pagination */}
-        {pagination.pages > 1 && (
-          <div className="p-4 border-t border-slate-100 flex justify-between items-center text-xs text-slate-500">
-            <span>
-              Page {pagination.page} of {pagination.pages} ({pagination.total} audit logs)
-            </span>
-            <div className="space-x-1">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1 rounded-lg border border-slate-200 disabled:opacity-50"
-              >
-                Prev
-              </button>
-              <button
-                disabled={page >= pagination.pages}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1 rounded-lg border border-slate-200 disabled:opacity-50"
-              >
-                Next
-              </button>
+          <>
+            <Table columns={columns} rows={logs} rowKey={(r) => r._id} />
+            <div className="border-t border-line px-4 py-3">
+              <Pagination
+                page={pagination.page || page}
+                totalPages={pagination.totalPages || 1}
+                onPageChange={setPage}
+              />
             </div>
-          </div>
+          </>
         )}
-      </div>
+      </Panel>
     </div>
   );
 }

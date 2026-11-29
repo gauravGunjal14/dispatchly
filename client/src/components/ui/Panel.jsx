@@ -56,9 +56,9 @@ export function Table({
   className = '',
 }) {
   return (
-    <div className={`overflow-x-auto rounded-panel border border-line ${className}`}>
+    <div className={`overflow-x-auto max-h-[600px] overflow-y-auto rounded-panel border border-line ${className}`}>
       <table className="w-full text-left text-sm border-collapse">
-        <thead className="bg-concrete border-b border-line text-xs font-semibold text-ink">
+        <thead className="bg-concrete border-b border-line text-xs font-semibold text-ink sticky top-0 z-10">
           <tr>
             {columns.map((col, idx) => (
               <th

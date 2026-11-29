@@ -2,32 +2,41 @@
 
 import React, { useState, useEffect } from 'react';
 import { apiClient, getApiBaseUrl } from '@/lib/api';
-import { formatMoney } from '@/lib/format';
-import { 
-  DollarSign, 
-  RotateCcw, 
-  Search, 
-  Filter, 
-  TrendingUp, 
-  CheckCircle2, 
-  AlertTriangle,
-  Receipt,
-  Download
-} from 'lucide-react';
+import { formatMoney, formatDateTime } from '@/lib/format';
+import {
+  Button,
+  Panel,
+  StatCard,
+  StatusPill,
+  Table,
+  Tabs,
+  Pagination,
+  Modal,
+  Textarea,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+} from '@/components/ui';
+import { CreditCard, Download, RotateCcw } from 'lucide-react';
 
 export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState([]);
   const [summary, setSummary] = useState({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, pages: 1 });
+  const [feedback, setFeedback] = useState({ text: '', type: '' });
+
+  const [refundTarget, setRefundTarget] = useState(null);
+  const [refundReason, setRefundReason] = useState('Customer satisfaction / disputed service');
   const [refundLoading, setRefundLoading] = useState(false);
-  const [message, setMessage] = useState({ text: '', type: '' });
 
   const fetchLedger = async () => {
     try {
       setLoading(true);
+      setError('');
       const params = new URLSearchParams({ page: String(page), limit: '15' });
       if (statusFilter && statusFilter !== 'ALL') params.append('status', statusFilter);
 
@@ -38,7 +47,7 @@ export default function AdminPaymentsPage() {
         setPagination(res.data.pagination || { total: 0, pages: 1 });
       }
     } catch (err) {
-      setMessage({ text: err.message || 'Failed to load payments ledger', type: 'error' });
+      setError(err.message || 'Failed to load payments ledger');
     } finally {
       setLoading(false);
     }
@@ -48,24 +57,25 @@ export default function AdminPaymentsPage() {
     fetchLedger();
   }, [page, statusFilter]);
 
-  const handleRefund = async (payment) => {
-    if (!payment.booking?._id) return;
-    const reason = prompt(`Refund reason for ticket ${payment.booking.ticketNumber || payment.booking._id}:`, 'Customer satisfaction / disputed service');
-    if (reason === null) return;
-
+  const handleRefundSubmit = async (e) => {
+    e.preventDefault();
+    if (!refundTarget?.booking?._id) return;
     setRefundLoading(true);
     try {
-      const res = await apiClient(`/admin/bookings/${payment.booking._id}/refund`, {
+      const res = await apiClient(`/admin/bookings/${refundTarget.booking._id}/refund`, {
         method: 'POST',
-        body: JSON.stringify({ reason }),
+        body: JSON.stringify({ reason: refundReason.trim() || 'Administrative refund' }),
       });
-
       if (res.success) {
-        setMessage({ text: `Payment of ${formatMoney(payment.amount, payment.currency)} refunded successfully.`, type: 'success' });
+        setFeedback({
+          text: `Payment of ${formatMoney(refundTarget.amount, refundTarget.currency)} refunded.`,
+          type: 'success',
+        });
+        setRefundTarget(null);
         await fetchLedger();
       }
     } catch (err) {
-      alert(`Refund failed: ${err.message}`);
+      setFeedback({ text: err.message || 'Refund failed', type: 'error' });
     } finally {
       setRefundLoading(false);
     }
@@ -74,214 +84,187 @@ export default function AdminPaymentsPage() {
   const handleExportCsv = async () => {
     try {
       const token = localStorage.getItem('dispatchly_access_token');
-      const url = `${getApiBaseUrl()}/admin/reports/payments`;
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`${getApiBaseUrl()}/admin/reports/payments`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (!res.ok) throw new Error('Export failed');
       const blob = await res.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
+      const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = downloadUrl;
+      a.href = url;
       a.download = `payments_ledger_${Date.now()}.csv`;
       document.body.appendChild(a);
       a.click();
-      window.URL.revokeObjectURL(downloadUrl);
+      a.remove();
+      window.URL.revokeObjectURL(url);
     } catch (err) {
-      alert(err.message || 'Failed to export CSV');
+      setFeedback({ text: err.message || 'CSV export failed', type: 'error' });
     }
   };
 
+  const columns = [
+    {
+      key: 'ticket',
+      header: 'Ticket',
+      render: (_, p) => (
+        <span className="font-mono font-bold text-ink">
+          {p.booking?.ticketNumber || p.booking?._id?.slice(-6) || 'Ticket'}
+        </span>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Customer',
+      render: (_, p) => p.customer?.name || 'Customer',
+    },
+    {
+      key: 'technician',
+      header: 'Technician',
+      render: (_, p) => p.technician?.user?.name || 'Technician',
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      render: (val, p) => (
+        <span className="font-bold tabular-nums">{formatMoney(val || 0, p.currency)}</span>
+      ),
+    },
+    {
+      key: 'reconciliation',
+      header: 'Reconciliation',
+      render: (_, p) => (
+        <StatusPill
+          variant={p.status === 'captured' ? 'success' : p.status === 'refunded' ? 'neutral' : 'warning'}
+          label={p.status === 'captured' ? 'Reconciled' : p.status === 'refunded' ? 'Reversed' : 'Pending'}
+        />
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Payment status',
+      render: (val) => <StatusPill status={val === 'captured' ? 'paid' : val} />,
+    },
+    {
+      key: 'createdAt',
+      header: 'Date',
+      render: (val) => <span className="text-ink/70">{formatDateTime(val)}</span>,
+    },
+    {
+      key: 'actions',
+      header: 'Action',
+      align: 'right',
+      render: (_, p) =>
+        p.status === 'captured' ? (
+          <Button variant="outline" size="sm" leftIcon={RotateCcw} onClick={() => setRefundTarget(p)}>
+            Refund
+          </Button>
+        ) : (
+          <span className="text-xs text-ink/40">—</span>
+        ),
+    },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl font-black text-slate-900">Payments & Fees Ledger</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
-              Financial Operations
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time ledger of customer charges, platform ticket fees, technician payouts, and refund states.
+          <h1 className="font-headline font-bold text-2xl sm:text-3xl text-ink">
+            Payments and fees
+          </h1>
+          <p className="text-sm text-ink/70 mt-0.5">
+            Customer charges, platform fee records, reconciliation state, and refunds (test mode).
           </p>
         </div>
-
-        <button
-          onClick={handleExportCsv}
-          className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow transition"
-        >
-          <Download className="w-4 h-4" />
-          <span>Export Ledger CSV</span>
-        </button>
+        <Button variant="primary" size="md" leftIcon={Download} onClick={handleExportCsv}>
+          Export ledger CSV
+        </Button>
       </div>
 
-      {message.text && (
+      {feedback.text && (
         <div
-          className={`p-4 rounded-xl border text-sm ${
-            message.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-800'
+          className={`p-3.5 rounded-control border text-sm ${
+            feedback.type === 'success'
+              ? 'bg-status-success-tint border-status-success/40 text-status-success-text'
+              : 'bg-status-danger-tint border-status-danger/40 text-status-danger-text'
           }`}
         >
-          {message.text}
+          {feedback.text}
         </div>
       )}
 
-      {/* Financial Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Gross Volume</div>
-          <div className="text-2xl font-black text-slate-900 mt-1">
-            {formatMoney(summary.totalVolume || 0)}
-          </div>
-          <div className="text-xs text-slate-500 mt-1">Total customer job charges</div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Platform Fees Collected</div>
-          <div className="text-2xl font-black text-purple-600 mt-1">
-            {formatMoney(summary.platformFeesCollected || 0)}
-          </div>
-          <div className="text-xs text-slate-500 mt-1">Platform fee per completed ticket</div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Settled Payments</div>
-          <div className="text-2xl font-black text-emerald-600 mt-1">
-            {summary.capturedCount || 0}
-          </div>
-          <div className="text-xs text-slate-500 mt-1">Captured & authorized</div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Refunds Issued</div>
-          <div className="text-2xl font-black text-red-600 mt-1">
-            {summary.refundedCount || 0}
-          </div>
-          <div className="text-xs text-slate-500 mt-1">Cancelled / disputed</div>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard label="Gross volume" value={formatMoney(summary.totalVolume || 0)} sublabel="Customer charges" />
+        <StatCard
+          label="Platform fees collected"
+          value={formatMoney(summary.platformFeesCollected || 0)}
+          sublabel="Fee per completed ticket"
+        />
+        <StatCard label="Settled payments" value={summary.capturedCount || 0} sublabel="Reconciled" />
+        <StatCard label="Refunds issued" value={summary.refundedCount || 0} sublabel="Reversed transactions" />
       </div>
 
-      {/* Filter Tabs */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center space-x-2 overflow-x-auto">
-        {['ALL', 'captured', 'authorized', 'pending', 'refunded'].map((st) => (
-          <button
-            key={st}
-            onClick={() => {
-              setStatusFilter(st);
-              setPage(1);
-            }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize transition whitespace-nowrap ${
-              statusFilter === st
-                ? 'bg-slate-900 text-white shadow'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            {st === 'ALL' ? 'All Transactions' : st}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        activeTab={statusFilter}
+        onChange={(st) => {
+          setStatusFilter(st);
+          setPage(1);
+        }}
+        tabs={[
+          { id: 'ALL', label: 'All transactions' },
+          { id: 'captured', label: 'Captured' },
+          { id: 'authorized', label: 'Authorized' },
+          { id: 'pending', label: 'Pending' },
+          { id: 'refunded', label: 'Refunded' },
+        ]}
+      />
 
-      {/* Table */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+      <Panel>
         {loading ? (
-          <div className="p-12 text-center text-slate-400">Loading payments ledger...</div>
+          <div className="space-y-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : error ? (
+          <ErrorState message={error} onRetry={fetchLedger} />
         ) : payments.length === 0 ? (
-          <div className="p-12 text-center text-slate-500">No payment transactions recorded in this filter.</div>
+          <EmptyState icon={CreditCard} title="No payment transactions found" />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold tracking-wider">
-                  <th className="py-3 px-4">Ticket</th>
-                  <th className="py-3 px-4">Customer</th>
-                  <th className="py-3 px-4">Technician</th>
-                  <th className="py-3 px-4">Amount</th>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {payments.map((p) => (
-                  <tr key={p._id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-800">
-                      {p.booking?.ticketNumber || p.booking?._id?.slice(-8) || 'N/A'}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900">{p.customer?.name}</div>
-                      <div className="text-[11px] text-slate-400">{p.customer?.email}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900">
-                        {p.technician?.user?.name || 'Technician'}
-                      </div>
-                      <div className="text-[11px] text-slate-400">{p.technician?.user?.email}</div>
-                    </td>
-                    <td className="py-3 px-4 font-bold text-slate-900 text-sm">
-                      {formatMoney(p.amount || 0, p.currency)}
-                    </td>
-                    <td className="py-3 px-4 text-slate-500">
-                      {new Date(p.createdAt).toLocaleString()}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
-                          p.status === 'captured'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : p.status === 'refunded'
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {p.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {p.status === 'captured' ? (
-                        <button
-                          onClick={() => handleRefund(p)}
-                          disabled={refundLoading}
-                          className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200"
-                        >
-                          Refund Ticket
-                        </button>
-                      ) : (
-                        <span className="text-slate-400 text-xs italic">Settled</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <Table columns={columns} data={payments} />
+            <Pagination
+              currentPage={page}
+              totalPages={pagination.pages}
+              totalItems={pagination.total}
+              onPageChange={setPage}
+            />
+          </>
         )}
+      </Panel>
 
-        {/* Pagination */}
-        {pagination.pages > 1 && (
-          <div className="p-4 border-t border-slate-100 flex justify-between items-center text-xs text-slate-500">
-            <span>
-              Page {pagination.page} of {pagination.pages} ({pagination.total} records)
-            </span>
-            <div className="space-x-1">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1 rounded-lg border border-slate-200 disabled:opacity-50"
-              >
-                Prev
-              </button>
-              <button
-                disabled={page >= pagination.pages}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1 rounded-lg border border-slate-200 disabled:opacity-50"
-              >
-                Next
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(refundTarget)}
+        onClose={() => setRefundTarget(null)}
+        title={`Refund ${refundTarget ? formatMoney(refundTarget.amount, refundTarget.currency) : ''}`}
+      >
+        <form onSubmit={handleRefundSubmit} className="space-y-4">
+          <Textarea
+            label="Refund reason (required)"
+            required
+            rows={3}
+            value={refundReason}
+            onChange={(e) => setRefundReason(e.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="md" onClick={() => setRefundTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" size="md" loading={refundLoading}>
+              Issue refund
+            </Button>
           </div>
-        )}
-      </div>
+        </form>
+      </Modal>
     </div>
   );
 }
