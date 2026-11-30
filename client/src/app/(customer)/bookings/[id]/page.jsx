@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { apiClient } from '@/lib/api';
-import { getSocket } from '@/lib/socket';
+import { useSocketEvent, useSocketRoom } from '@/hooks/useSocket';
 import { formatMoney, formatDate, getPlatformCurrency } from '@/lib/format';
 import { DEFAULT_MAP_CENTER } from '@/lib/config';
 import dynamic from 'next/dynamic';
@@ -137,60 +137,38 @@ export default function BookingDetailPage() {
 
   useEffect(() => {
     fetchBooking();
-
-    // Socket.IO real-time ticket room subscription
-    const socket = getSocket();
-    if (socket) {
-      socket.emit('join:ticket', id);
-
-      socket.on('booking:status', (data) => {
-        if (data.bookingId === id || data.ticketNumber === booking?.ticketNumber) {
-          fetchBooking();
-        }
-      });
-
-      socket.on('technician:location', (data) => {
-        if (data.bookingId === id && data.coordinates) {
-          setTechnicianCoords(data.coordinates);
-          if (data.eta) setLiveEta(data.eta);
-        }
-      });
-
-      socket.on('booking:eta', (data) => {
-        if (data.bookingId === id && data.eta) {
-          setLiveEta(data.eta);
-        }
-      });
-
-      socket.on('booking:quote', () => {
-        fetchBooking();
-      });
-
-      socket.on('booking:completion_submitted', () => {
-        fetchBooking();
-      });
-
-      socket.on('booking:completed', () => {
-        fetchBooking();
-      });
-
-      socket.on('payment:success', () => {
-        fetchBooking();
-      });
-    }
-
-    return () => {
-      if (socket) {
-        socket.off('booking:status');
-        socket.off('technician:location');
-        socket.off('booking:eta');
-        socket.off('booking:quote');
-        socket.off('booking:completion_submitted');
-        socket.off('booking:completed');
-        socket.off('payment:success');
-      }
-    };
   }, [id]);
+
+  useSocketRoom(
+    (socket) => {
+      if (id) socket.emit('join:ticket', id);
+    },
+    [id]
+  );
+
+  useSocketEvent('booking:status', (data) => {
+    if (data.bookingId === id || data.ticketNumber === booking?.ticketNumber) {
+      fetchBooking();
+    }
+  });
+
+  useSocketEvent('technician:location', (data) => {
+    if (data.bookingId === id && data.coordinates) {
+      setTechnicianCoords(data.coordinates);
+      if (data.eta) setLiveEta(data.eta);
+    }
+  });
+
+  useSocketEvent('booking:eta', (data) => {
+    if (data.bookingId === id && data.eta) {
+      setLiveEta(data.eta);
+    }
+  });
+
+  useSocketEvent('booking:quote', () => fetchBooking());
+  useSocketEvent('booking:completion_submitted', () => fetchBooking());
+  useSocketEvent('booking:completed', () => fetchBooking());
+  useSocketEvent('payment:success', () => fetchBooking());
 
   const handleCancel = async (e) => {
     e.preventDefault();

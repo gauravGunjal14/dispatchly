@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { apiClient, getApiBaseUrl } from '@/lib/api';
-import { getSocket } from '@/lib/socket';
+import { useSocketEvent, useSocketRoom } from '@/hooks/useSocket';
 import { DEFAULT_MAP_CENTER } from '@/lib/config';
 import { formatMoney } from '@/lib/format';
 import {
@@ -114,30 +114,25 @@ export default function TechnicianDashboardPage() {
     const onAvailabilityChange = () => fetchAllData();
     window.addEventListener('technician:availability-changed', onAvailabilityChange);
 
-    const socket = getSocket();
-    if (socket) {
-      if (user?._id) socket.emit('join:user', user._id);
-      const refresh = () => fetchAllData();
-      socket.on('dispatch:offer', refresh);
-      socket.on('offer:expired', refresh);
-      socket.on('booking:status', refresh);
-      socket.on('booking:quote', refresh);
-      socket.on('payment:success', refresh);
-
-      return () => {
-        window.removeEventListener('technician:availability-changed', onAvailabilityChange);
-        socket.off('dispatch:offer', refresh);
-        socket.off('offer:expired', refresh);
-        socket.off('booking:status', refresh);
-        socket.off('booking:quote', refresh);
-        socket.off('payment:success', refresh);
-      };
-    }
-
     return () => {
       window.removeEventListener('technician:availability-changed', onAvailabilityChange);
     };
   }, [user?._id]);
+
+  useSocketRoom(
+    (socket) => {
+      const uid = user?._id || user?.id;
+      if (uid) socket.emit('join:user', uid);
+    },
+    [user?._id, user?.id]
+  );
+
+  const refreshTech = () => fetchAllData();
+  useSocketEvent('dispatch:offer', refreshTech);
+  useSocketEvent('offer:expired', refreshTech);
+  useSocketEvent('booking:status', refreshTech);
+  useSocketEvent('booking:quote', refreshTech);
+  useSocketEvent('payment:success', refreshTech);
 
   // Countdown tick for offer cards
   useEffect(() => {

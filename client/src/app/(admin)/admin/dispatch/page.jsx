@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { apiClient } from '@/lib/api';
-import { getSocket } from '@/lib/socket';
+import { useSocketEvent, useSocketRoom } from '@/hooks/useSocket';
 import { DEFAULT_MAP_CENTER } from '@/lib/config';
 import { formatDateTime } from '@/lib/format';
 import {
@@ -92,21 +92,17 @@ export default function AdminDispatchMonitorPage() {
 
   useEffect(() => {
     fetchData();
-    const socket = getSocket();
-    if (!socket) return;
-    socket.emit('join:admin');
-    const refresh = () => fetchData();
-    socket.on('dispatch:update', refresh);
-    socket.on('dispatch:assigned', refresh);
-    socket.on('dispatch:offer_created', refresh);
-    socket.on('dispatch:reassignment_requested', refresh);
-    return () => {
-      socket.off('dispatch:update', refresh);
-      socket.off('dispatch:assigned', refresh);
-      socket.off('dispatch:offer_created', refresh);
-      socket.off('dispatch:reassignment_requested', refresh);
-    };
   }, []);
+
+  useSocketRoom((socket) => {
+    socket.emit('join:admin');
+  }, []);
+
+  const refreshDispatch = () => fetchData();
+  useSocketEvent('dispatch:update', refreshDispatch);
+  useSocketEvent('dispatch:assigned', refreshDispatch);
+  useSocketEvent('dispatch:offer_created', refreshDispatch);
+  useSocketEvent('dispatch:reassignment_requested', refreshDispatch);
 
   const openDiagnostic = async (bookingId) => {
     setSelectedBookingId(bookingId);

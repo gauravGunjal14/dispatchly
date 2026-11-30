@@ -13,7 +13,7 @@ import {
   Legend,
 } from 'recharts';
 import { apiClient, getApiBaseUrl } from '@/lib/api';
-import { getSocket } from '@/lib/socket';
+import { useSocketEvent, useSocketRoom } from '@/hooks/useSocket';
 import { formatMoney } from '@/lib/format';
 import {
   Button,
@@ -80,24 +80,19 @@ export default function AdminDashboardExecutive() {
     fetchDashboardData();
   }, [dateRangePreset, categoryFilter]);
 
-  useEffect(() => {
-    const socket = getSocket();
-    if (!socket) return;
-    socket.emit('join:room', 'admin:dispatch');
-    const refreshOps = () => {
-      apiClient('/admin/operations/panel').then((res) => {
-        if (res?.success) setOperationsPanel(res.data);
-      });
-    };
-    socket.on('admin:dispatch:update', refreshOps);
-    socket.on('booking:status', refreshOps);
-    socket.on('sla:alert', refreshOps);
-    return () => {
-      socket.off('admin:dispatch:update', refreshOps);
-      socket.off('booking:status', refreshOps);
-      socket.off('sla:alert', refreshOps);
-    };
+  const refreshOps = () => {
+    apiClient('/admin/operations/panel').then((res) => {
+      if (res?.success) setOperationsPanel(res.data);
+    });
+  };
+
+  useSocketRoom((socket) => {
+    socket.emit('join:admin');
   }, []);
+
+  useSocketEvent('admin:dispatch:update', refreshOps);
+  useSocketEvent('booking:status', refreshOps);
+  useSocketEvent('sla:alert', refreshOps);
 
   const handleDownloadCsv = async (reportType) => {
     try {

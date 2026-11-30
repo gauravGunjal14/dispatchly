@@ -40,6 +40,15 @@ export const AuthProvider = ({ children }) => {
     };
 
     initAuth();
+
+    const handleForcedSignOut = () => {
+      setUser(null);
+      setToken(null);
+    };
+    window.addEventListener('dispatchly:auth-signout', handleForcedSignOut);
+    return () => {
+      window.removeEventListener('dispatchly:auth-signout', handleForcedSignOut);
+    };
   }, []);
 
   const login = async (email, password) => {

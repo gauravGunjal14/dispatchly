@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, Clock } from 'lucide-react';
 import { apiClient } from '@/lib/api';
-import { getSocket } from '@/lib/socket';
+import { useSocketEvent, useSocketRoom } from '@/hooks/useSocket';
 import { useAuth } from '@/context/AuthContext';
 
 export default function NotificationBell() {
@@ -32,23 +32,20 @@ export default function NotificationBell() {
 
   useEffect(() => {
     fetchNotifications();
-
-    const socket = getSocket();
-    if (socket && user?._id) {
-      socket.emit('join:user', user._id);
-
-      const handleNewNotification = (notif) => {
-        setNotifications((prev) => [notif, ...prev.slice(0, 9)]);
-        setUnreadCount((prev) => prev + 1);
-      };
-
-      socket.on('notification:new', handleNewNotification);
-
-      return () => {
-        socket.off('notification:new', handleNewNotification);
-      };
-    }
   }, [isAuthenticated, user?._id]);
+
+  useSocketRoom(
+    (socket) => {
+      const uid = user?._id || user?.id;
+      if (uid) socket.emit('join:user', uid);
+    },
+    [user?._id, user?.id]
+  );
+
+  useSocketEvent('notification:new', (notif) => {
+    setNotifications((prev) => [notif, ...prev.slice(0, 9)]);
+    setUnreadCount((prev) => prev + 1);
+  });
 
   useEffect(() => {
     const handleClickOutside = (e) => {

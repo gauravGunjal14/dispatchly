@@ -1,11 +1,37 @@
 'use client';
 
 import { io } from 'socket.io-client';
+import { getApiBaseUrl } from './api';
 
 const ACCESS_TOKEN_KEY = 'dispatchly_access_token';
+const REFRESH_TOKEN_KEY = 'dispatchly_refresh_token';
+const BACKOFF_MS = [1000, 2000, 4000];
+const MAX_REFRESH_ATTEMPTS = BACKOFF_MS.length;
+
 let socket = null;
 let currentToken = null;
 let storageHooked = false;
+let refreshInFlight = null;
+let refreshAttempts = 0;
+
+const socketListeners = new Set();
+
+function notifySocketListeners() {
+  socketListeners.forEach((cb) => {
+    try {
+      cb(socket);
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export const subscribeSocketChange = (listener) => {
+  socketListeners.add(listener);
+  return () => {
+    socketListeners.delete(listener);
+  };
+};
 
 export const getSocketUrl = () => {
   if (process.env.NEXT_PUBLIC_SOCKET_URL) {
@@ -18,6 +44,73 @@ export const getSocketUrl = () => {
   }
   return 'http://localhost:5000';
 };
+
+function forceSignOut() {
+  disconnectSocket();
+  if (typeof window !== 'undefined') {
+    window.localStorage.removeItem(ACCESS_TOKEN_KEY);
+    window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+    window.dispatchEvent(new CustomEvent('dispatchly:auth-signout'));
+  }
+}
+
+async function refreshAccessTokenAndReconnect() {
+  if (typeof window === 'undefined') return null;
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async () => {
+    if (refreshAttempts >= MAX_REFRESH_ATTEMPTS) {
+      forceSignOut();
+      return null;
+    }
+
+    const refreshToken = window.localStorage.getItem(REFRESH_TOKEN_KEY);
+    if (!refreshToken) {
+      forceSignOut();
+      return null;
+    }
+
+    const delayMs = BACKOFF_MS[refreshAttempts] || BACKOFF_MS[BACKOFF_MS.length - 1];
+    refreshAttempts += 1;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+
+    try {
+      const apiBase = getApiBaseUrl();
+      const res = await fetch(`${apiBase}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      const newAccessToken = data?.data?.tokens?.accessToken;
+      const newRefreshToken = data?.data?.tokens?.refreshToken;
+
+      if (!res.ok || !newAccessToken) {
+        if (res.status === 401 || res.status === 403 || refreshAttempts >= MAX_REFRESH_ATTEMPTS) {
+          forceSignOut();
+        }
+        return null;
+      }
+
+      window.localStorage.setItem(ACCESS_TOKEN_KEY, newAccessToken);
+      if (newRefreshToken) {
+        window.localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
+      }
+
+      return reconnectSocket(newAccessToken);
+    } catch {
+      if (refreshAttempts >= MAX_REFRESH_ATTEMPTS) {
+        forceSignOut();
+      }
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
 
 function ensureStorageListener() {
   if (typeof window === 'undefined' || storageHooked) return;
@@ -56,13 +149,17 @@ function createSocketInstance(token) {
   });
 
   socket.on('connect', () => {
+    refreshAttempts = 0;
     console.log('[Socket] Connected to Dispatchly real-time gateway:', socket.id);
   });
 
   socket.on('auth:expired', () => {
-    const latest = typeof window !== 'undefined' ? window.localStorage.getItem(ACCESS_TOKEN_KEY) : null;
-    if (latest && latest !== currentToken) {
-      reconnectSocket(latest);
+    refreshAccessTokenAndReconnect();
+  });
+
+  socket.on('connect_error', (err) => {
+    if (err?.message === 'unauthorized') {
+      refreshAccessTokenAndReconnect();
     }
   });
 
@@ -70,6 +167,7 @@ function createSocketInstance(token) {
     console.log('[Socket] Disconnected:', reason);
   });
 
+  notifySocketListeners();
   return socket;
 }
 
@@ -113,13 +211,16 @@ export const reconnectSocket = (newToken) => {
     socket.disconnect();
   }
   socket.connect();
+  notifySocketListeners();
   return socket;
 };
 
 export const disconnectSocket = () => {
   currentToken = null;
+  refreshAttempts = 0;
   if (socket) {
     socket.disconnect();
     socket = null;
+    notifySocketListeners();
   }
 };
