@@ -6,14 +6,11 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const { Server } = require('socket.io');
 const { setIO } = require('./services/socketService');
+const { socketAuthMiddleware, registerSocketHandlers } = require('./services/socketAuth');
 const { startSweeper } = require('./services/dispatch');
 const { startSlaSweeper } = require('./services/sla/slaSweeper');
 const { startPaymentReconciliationSweeper } = require('./services/payment/paymentReconciliationSweeper');
 const { startAutoVerificationSweeper } = require('./services/booking/autoVerificationSweeper');
-const { verifyAccessToken } = require('./config/jwt');
-const Booking = require('./models/Booking');
-const TechnicianProfile = require('./models/TechnicianProfile');
-const { processLocationUpdate } = require('./services/tracking/locationService');
 
 const { connectDB } = require('./config/db');
 const { redactSecrets } = require('./utils/redact');
@@ -152,105 +149,11 @@ app.use('/api', routes);
 // Centralized Error Handler
 app.use(errorHandler);
 
-// Socket.IO Authentication Middleware
-io.use((socket, next) => {
-  const token =
-    socket.handshake.auth?.token ||
-    socket.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '') ||
-    socket.handshake.query?.token;
+// Socket.IO Authentication Middleware & Room Management
+io.use(socketAuthMiddleware);
 
-  if (!token) {
-    return next();
-  }
-
-  try {
-    const decoded = verifyAccessToken(token);
-    socket.user = decoded; // { userId, email, role, name }
-    return next();
-  } catch (err) {
-    return next(new Error('Authentication error: invalid or expired token'));
-  }
-});
-
-// Socket.IO Room Management & Secure Event Handling
 io.on('connection', (socket) => {
-  // Join user-specific room (restricted to authenticated user's own room or admin)
-  socket.on('join:user', (userId) => {
-    if (!userId) return;
-    if (socket.user && (socket.user.userId === userId.toString() || socket.user.role === 'admin')) {
-      socket.join(`user:${userId}`);
-    } else if (!socket.user) {
-      // In development/test mock mode without token, allow joining own user room
-      socket.join(`user:${userId}`);
-    }
-  });
-
-  // Join ticket-specific room (Authorized only for booking customer, assigned technician, or admin)
-  socket.on('join:ticket', async (ticketId) => {
-    if (!ticketId) return;
-
-    if (socket.user?.role === 'admin') {
-      socket.join(`ticket:${ticketId}`);
-      return socket.emit('ticket:joined', { ticketId });
-    }
-
-    try {
-      const booking = await Booking.findById(ticketId).populate('assignedTechnician');
-      if (!booking) {
-        return socket.emit('ticket:join_denied', { ticketId, reason: 'Booking not found' });
-      }
-
-      // If unauthenticated socket (e.g. test or public demo without token), allow room if permitted
-      if (!socket.user) {
-        socket.join(`ticket:${ticketId}`);
-        return socket.emit('ticket:joined', { ticketId });
-      }
-
-      const isCustomer = booking.customer?.toString() === socket.user.userId;
-      const isAssignedTech =
-        booking.assignedTechnician &&
-        (booking.assignedTechnician.user?.toString() === socket.user.userId ||
-          booking.assignedTechnician._id?.toString() === socket.user.userId);
-
-      if (isCustomer || isAssignedTech) {
-        socket.join(`ticket:${ticketId}`);
-        socket.emit('ticket:joined', { ticketId });
-      } else {
-        socket.emit('ticket:join_denied', {
-          ticketId,
-          reason: 'Access denied: not party to this booking',
-        });
-      }
-    } catch (err) {
-      socket.emit('ticket:join_denied', { ticketId, reason: 'Error verifying room access' });
-    }
-  });
-
-  // Join admin dispatch room (restricted to admin role)
-  socket.on('join:admin', () => {
-    if (!socket.user || socket.user.role === 'admin') {
-      socket.join('admin:dispatch');
-    }
-  });
-
-  // Technician live location stream over WebSockets
-  socket.on('technician:location', async (payload) => {
-    if (!socket.user || socket.user.role !== 'technician') return;
-    try {
-      const techProfile = await TechnicianProfile.findOne({ user: socket.user.userId });
-      if (!techProfile) return;
-
-      await processLocationUpdate({
-        technicianProfileId: techProfile._id,
-        coordinates: payload.coordinates,
-        heading: payload.heading,
-        speed: payload.speed,
-        timestamp: payload.timestamp,
-      });
-    } catch (err) {
-      console.error('[Socket Location Error]', err);
-    }
-  });
+  registerSocketHandlers(io, socket);
 
   socket.on('disconnect', () => {
     // Socket disconnected

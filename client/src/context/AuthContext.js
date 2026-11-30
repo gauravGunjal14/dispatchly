@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { apiClient } from '@/lib/api';
-import { getSocket } from '@/lib/socket';
+import { reconnectSocket, disconnectSocket } from '@/lib/socket';
 
 const AuthContext = createContext(null);
 
@@ -21,7 +21,9 @@ export const AuthProvider = ({ children }) => {
           const res = await apiClient('/auth/me');
           if (res.success && res.data?.user) {
             setUser(res.data.user);
-            const socket = getSocket();
+            const freshToken = localStorage.getItem('dispatchly_access_token');
+            setToken(freshToken);
+            const socket = reconnectSocket(freshToken);
             if (socket) {
               socket.emit('join:user', res.data.user.id);
               if (res.data.user.role === 'admin') {
@@ -53,7 +55,7 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       setToken(tokens.accessToken);
 
-      const socket = getSocket();
+      const socket = reconnectSocket(tokens.accessToken);
       if (socket) {
         socket.emit('join:user', userData.id);
         if (userData.role === 'admin') {
@@ -79,7 +81,7 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       setToken(tokens.accessToken);
 
-      const socket = getSocket();
+      const socket = reconnectSocket(tokens.accessToken);
       if (socket) {
         socket.emit('join:user', userData.id);
       }
@@ -95,6 +97,7 @@ export const AuthProvider = ({ children }) => {
         await apiClient('/auth/logout', { method: 'POST' }).catch(() => {});
       }
     } finally {
+      disconnectSocket();
       localStorage.removeItem('dispatchly_access_token');
       localStorage.removeItem('dispatchly_refresh_token');
       setUser(null);
